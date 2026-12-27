@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>三花梗图鉴 · 今晚还播吗？</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; script-src-attr 'none'; connect-src https://ctm-simulator-d4gvz587r98e2e514-1328007488.ap-shanghai.app.tcloudbase.com/api/ctm-feedback; base-uri 'none'; form-action 'none'"><title>三花梗图鉴 · 今晚还播吗？</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#f5f2e9;--fg:#242a29;--muted:#636961;--teal:#00655d;--line:#dddcd3;--white:#fffefa;--hot:#b24928;--green:#e1eee6;--shadow:0 3px 13px #4d412508}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.82 "Microsoft YaHei","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}button,input,select{font:inherit;color:inherit}button,a,select{cursor:pointer}a{color:var(--teal);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#87ada5}a:hover{color:var(--hot)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ed8b4a;outline-offset:2px}button,select,input{border:1px solid #c8cdc3;background:var(--white);border-radius:8px;padding:7px 14px}button:hover{border-color:var(--teal);color:var(--teal)}button:disabled{opacity:.4;cursor:default}button[aria-pressed=true],.tabs .on{background:var(--teal);color:#fff;border-color:var(--teal)}
@@ -239,4 +239,121 @@ document.addEventListener('click',e=>{
 window.addEventListener('hashchange',nav)
 nav()
 
+</script><script>// 仅在线构建注入。页面编号只在内存中，当日访客编号与反馈编号相互独立。
+;((endpoint, page, version) => {
+  'use strict'
+  const github = location.origin === 'https://molacktime.github.io'
+  if (!github && !(page === 'game' && location.origin === 'https://workbuddy-space-static.codebuddy.work')) return
+  if (typeof globalThis.crypto?.randomUUID !== 'function' || typeof fetch !== 'function') return
+  const pref = 'ctm.visit.off', daily = 'ctm.visit.daily'
+  const blocked = () => navigator.globalPrivacyControl === true ||
+    [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack].some(x => x === '1' || x === 'yes')
+  function optedOut() {
+    try { return localStorage.getItem(pref) === '1' } catch { return false }
+  }
+  function dailyId(date) {
+    const prefix = date + '.'
+    try {
+      const saved = localStorage.getItem(daily) || ''
+      if (saved.startsWith(prefix) && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(saved.slice(prefix.length))) {
+        return saved.slice(prefix.length)
+      }
+    } catch {}
+    const id = crypto.randomUUID()
+    try { localStorage.setItem(daily, prefix + id) } catch {}
+    return id
+  }
+
+  let enabled = !blocked() && !optedOut(), playingDay = null, away = false
+  let visit, since = null, timer
+  function notice() {
+    const label = blocked() ? '浏览器已关闭匿名统计' : page === 'atlas'
+      ? '匿名统计访问量，每日随机编号，不含搜索词'
+      : '匿名统计访问、游玩时长和最高天数<br>每日随机编号，不含聊天或存档'
+    return `<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;line-height:1.6;cursor:pointer">
+      <input type="checkbox" data-ctm-visit ${enabled?'checked':''} ${blocked()?'disabled':''} style="width:16px;height:16px;flex:none;accent-color:var(--teal,#5c409b)">
+      <span>${label}</span></label>`
+  }
+  function stopTimer() {
+    clearInterval(timer)
+    timer = undefined
+    since = null
+  }
+  function setEnabled(on) {
+    enabled = on && !blocked()
+    for (const box of document.querySelectorAll('[data-ctm-visit]')) box.checked = enabled
+    if (!enabled) {
+      stopTimer()
+      visit = null
+    } else sync()
+  }
+  function sync(flush = false) {
+    if (!enabled) return
+    try {
+      if (blocked() || optedOut()) return setEnabled(false)
+      const visible = !away && !document.hidden && !document.prerendering
+      if (!visible && since === null) return
+      const now = Date.now() + 8 * 3600000, date = Math.floor(now / 86400000)
+      const tick = performance.now()
+      let elapsed = since === null ? 0 : Math.max(0, tick - since)
+      // 北京时间零点后连同页面编号一起轮换，不用旧会话串联两天。
+      if (visit?.date !== date) {
+        visit = {date, request_id:crypto.randomUUID(), device_id:dailyId(date),
+          started:false, day:0, ms:0, last:''}
+        elapsed = Math.min(elapsed, now % 86400000)
+      }
+      visit.ms += elapsed
+      const active = playingDay !== null
+      const firstPlay = active && !visit.started
+      if (active) {
+        visit.started = true
+        visit.day = Math.max(visit.day, playingDay)
+      }
+      if (visible && active) {
+        since = tick
+        if (timer === undefined) timer = setInterval(() => sync(true), 120000)
+      } else stopTimer()
+      if (!flush && visit.last && !firstPlay) return
+      const {request_id, device_id, started, day} = visit
+      const seconds = Math.min(86400, Math.floor(visit.ms / 1000))
+      const body = JSON.stringify({action:'visit', request_id, device_id, page, version, started, seconds, day})
+      if (visit.last === body) return
+      visit.last = body
+      fetch(endpoint, {
+        method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
+        referrerPolicy:'no-referrer', keepalive:!visible,
+        headers:{'Content-Type':'application/json'}, body
+      }).catch(() => {})
+    } catch {} // 隐私模式、网络失败等均不打扰玩家。
+  }
+
+  document.addEventListener('change', event => {
+    if (!event.target.matches('[data-ctm-visit]')) return
+    const on = event.target.checked && !blocked()
+    try {
+      if (on) localStorage.removeItem(pref)
+      else {
+        localStorage.removeItem(daily)
+        localStorage.setItem(pref, '1')
+      }
+    } catch {}
+    setEnabled(on)
+  })
+  window.addEventListener('storage', event => {
+    if (event.key === pref) setEnabled(event.newValue !== '1')
+  })
+  document.addEventListener('visibilitychange', () => sync(document.hidden))
+  window.addEventListener('pagehide', () => { away = true; sync(true) })
+  window.addEventListener('pageshow', () => { away = false; sync() })
+  if (page === 'atlas') {
+    document.getElementById('sub').insertAdjacentHTML('afterend', notice())
+  } else {
+    globalThis.CtmVisit = {notice, screen(day) {
+      if (day === playingDay) return
+      playingDay = day === null ? null : Number.isInteger(day) ? Math.max(0, Math.min(365, day)) : 0
+      sync(playingDay === null)
+    }}
+  }
+  sync()
+})('https://ctm-simulator-d4gvz587r98e2e514-1328007488.ap-shanghai.app.tcloudbase.com/api/ctm-feedback', 'atlas', '0.0.0.8')
 </script></body></html>
